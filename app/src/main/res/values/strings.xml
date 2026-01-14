@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EzCaring PX</string>
+    
+    <!-- 通用 -->
+    <string name="ok">確定</string>
+    <string name="cancel">取消</string>
+    <string name="back">返回</string>
+    <string name="next">下一步</string>
+    <string name="start">開始</string>
+    <string name="save">儲存</string>
+    <string name="delete">刪除</string>
+    <string name="edit">編輯</string>
+    <string name="search">搜尋</string>
+    <string name="add">新增</string>
+    <string name="loading">載入中...</string>
+    <string name="error">錯誤</string>
+    <string name="retry">重試</string>
+    <string name="refresh">重新整理</string>
+    <string name="no_data">尚無資料</string>
+    
+    <!-- 登入 -->
+    <string name="login">登入</string>
+    <string name="logout">登出</string>
+    <string name="register">註冊</string>
+    <string name="email">電子信箱</string>
+    <string name="password">密碼</string>
+    <string name="confirm_password">確認密碼</string>
+    <string name="forgot_password">忘記密碼</string>
+    <string name="keep_signed_in">保持登入狀態</string>
+    <string name="register_account">註冊帳號</string>
+    <string name="alternative_login">其他登入方式</string>
+    <string name="ezcaring_system">EzCaring 體適能\n評估系統</string>
+    
+    <!-- 設備管理 -->
+    <string name="device_management">裝置管理</string>
+    <string name="device_list">裝置列表</string>
+    <string name="add_device">新增裝置</string>
+    <string name="scan_device">掃描裝置</string>
+    <string name="scanning">掃描中...</string>
+    <string name="no_devices">尚未新增任何裝置</string>
+    <string name="testing_device">測試中裝置</string>
+    <string name="set_as_testing_device">設為測試裝置</string>
+    <string name="device_online">線上</string>
+    <string name="device_offline">離線</string>
+    <string name="no_testing_device_title">尚未設定測試裝置</string>
+    <string name="no_testing_device_message">請先新增並設定一個測試裝置</string>
+    
+    <!-- WiFi 設定 -->
+    <string name="wifi_setup">WiFi 設定</string>
+    <string name="wifi_ssid">WiFi 名稱</string>
+    <string name="wifi_password">WiFi 密碼</string>
+    <string name="connect_wifi">連接 WiFi</string>
+    
+    <!-- 資料管理 -->
+    <string name="data_entry">資料登錄</string>
+    <string name="subjects">受測者</string>
+    <string name="assistants">測試人員</string>
+    <string name="add_subject">新增受測者</string>
+    <string name="add_assistant">新增測試人員</string>
+    <string name="subject_detail">受測者詳情</string>
+    <string name="name">姓名</string>
+    <string name="gender">性別</string>
+    <string name="male">男性</string>
+    <string name="female">女性</string>
+    <string name="birthday">出生日期</string>
+    <string name="age">年齡</string>
+    <string name="height">身高 (cm)</string>
+    <string name="weight">體重 (kg)</string>
+    <string name="employee_number">員工編號</string>
+    <string name="search_name">搜尋姓名</string>
+    
+    <!-- 測試項目 -->
+    <string name="select_exam_item">選擇測試項目</string>
+    <string name="exam_session">測試流程</string>
+    <string name="chair_stand">椅子坐站測試</string>
+    <string name="walking_speed">步行速度測試</string>
+    <string name="balance">平衡測試</string>
+    <string name="single_leg_stand">單腳站立測試</string>
+    <string name="functional_reach">功能性前伸測試</string>
+    <string name="gait_analysis">步態分析</string>
+    <string name="video">影片</string>
+    <string name="unable_to_complete">無法完成</string>
+    <string name="test_completed">測試完成</string>
+    <string name="total_time_seconds">總時間（秒）</string>
+    
+    <!-- WebRTC -->
+    <string name="connecting">連線中...</string>
+    <string name="connected">已連線</string>
+    <string name="disconnected">已斷線</string>
+    <string name="connection_failed">連線失敗</string>
+    <string name="waiting_for_stream">等待串流...</string>
+    <string name="waiting_for_master">等待 Master...</string>
+    <string name="getting_endpoints">取得端點...</string>
+    <string name="getting_ice_servers">取得 ICE 伺服器...</string>
+    <string name="establishing_signaling">建立信令連線...</string>
+    <string name="establishing_webrtc">建立 WebRTC...</string>
+    
+    <!-- 個人設定 -->
+    <string name="personal_settings">個人設定</string>
+    <string name="edit_profile">編輯個人資料</string>
+    <string name="change_password">修改密碼</string>
+    <string name="current_password">目前密碼</string>
+    <string name="new_password">新密碼</string>
+    <string name="language_switch">語言切換</string>
+    <string name="app_version_info">APP 版本資訊</string>
+    <string name="qna">常見問題</string>
+    <string name="support_faq">客服與支援</string>
+    <string name="terms">服務條款</string>
+    <string name="about_us">關於我們</string>
+    <string name="delete_account">刪除帳號</string>
+    <string name="email_label">電子信箱</string>
+    
+    <!-- 權限 -->
+    <string name="bluetooth_permission_required">需要藍牙權限才能掃描裝置</string>
+    <string name="camera_permission_required">需要相機權限才能掃描 QR Code</string>
+    <string name="location_permission_required">需要位置權限才能使用藍牙</string>
+    
+    <!-- 錯誤訊息 -->
+    <string name="error_network">網路連線失敗，請檢查網路設定</string>
+    <string name="error_server">伺服器錯誤，請稍後再試</string>
+    <string name="error_unknown">發生未知錯誤</string>
+    <string name="error_login_failed">登入失敗，請檢查帳號密碼</string>
+    <string name="error_password_mismatch">密碼不一致</string>
+    <string name="error_invalid_email">請輸入有效的電子信箱</string>
+</resources>

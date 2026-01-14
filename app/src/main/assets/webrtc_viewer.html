@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>WebRTC Viewer</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        html, body { 
+            width: 100%; 
+            height: 100%; 
+            overflow: hidden;
+            background: #000;
+        }
+        #videoContainer { 
+            width: 100%;
+            height: 100%;
+            min-height: 200px;
+            background: #000;
+            position: relative;
+        }
+        /* 強制設置 video 尺寸 */
+        #remoteVideo { 
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100% !important;
+            height: 100% !important;
+            min-height: 200px !important;
+            object-fit: contain;
+            background: #111;
+        }
+        #status { 
+            position: absolute; 
+            top: 10px; 
+            left: 10px; 
+            color: #fff; 
+            font-size: 14px; 
+            background: rgba(0,0,0,0.7); 
+            padding: 8px 12px; 
+            border-radius: 4px; 
+            z-index: 1000; 
+        }
+        #status.connected { background: rgba(0,128,0,0.7); }
+        #status.error { background: rgba(255,0,0,0.7); }
+    </style>
+    <!-- AWS SDK -->
+    <script src="https://sdk.amazonaws.com/js/aws-sdk-2.1435.0.min.js"></script>
+    <!-- KVS WebRTC SDK -->
+    <script src="https://unpkg.com/amazon-kinesis-video-streams-webrtc@2.1.0/dist/kvs-webrtc.min.js"></script>
+</head>
+<body>
+    <div id="videoContainer">
+        <video id="remoteVideo" autoplay playsinline muted></video>
+        <div id="status">初始化中...</div>
+    </div>
+    
+    <script>
+        const videoElement = document.getElementById('remoteVideo');
+        const statusElement = document.getElementById('status');
+        
+        let signalingClient = null;
+        let peerConnection = null;
+        let remoteStream = null;
+        let currentConfig = null;
+        
+        // Retry settings
+        const MAX_RETRIES = 3;
+        const CONNECTION_TIMEOUT_MS = 15000;
+        let retryCount = 0;
+        let connectionTimeout = null;
+        
+        function log(level, message) {
+            const timestamp = new Date().toISOString();
+            const logMessage = `[${level}] ${message}`;
+            console.log(logMessage);
+            if (window.Android) {
+                try {
+                    if (level === 'ERROR') window.Android.onError(message);
+                    else window.Android.onLog(level, message);
+                } catch (e) {}
+            }
+        }
+        
+        function updateStatus(text, isConnected) {
+            statusElement.textContent = text;
+            statusElement.className = isConnected ? 'connected' : (text.includes('錯誤') || text.includes('失敗') ? 'error' : '');
+            // 連線成功後 3 秒隱藏狀態標籤
+            if (isConnected) {
+                setTimeout(() => { statusElement.style.display = 'none'; }, 3000);
+            } else {
+                statusElement.style.display = 'block';
+            }
+        }
+        
+        function handleError(error) {
+            log('ERROR', error.message || String(error));
+            updateStatus('錯誤: ' + (error.message || String(error)), false);
+            if (window.Android) window.Android.onConnectionError(error.message || String(error));
+        }
+        
+        async function connect(config) {
+            try {
+                currentConfig = config;
+                log('INFO', '====== WebRTC Connection Starting (Viewer-initiated Offer) ======');
+                log('INFO', `Region: ${config.region}`);
+                log('INFO', `Channel Name: ${config.channelName || 'N/A'}`);
+                log('INFO', `Channel ARN: ${config.channelArn || 'N/A'}`);
+                log('INFO', `Client ID: ${config.clientId}`);
+                
+                updateStatus('連線中...', false);
+                
+                const kinesisVideoClient = new AWS.KinesisVideo({
+                    region: config.region,
+                    accessKeyId: config.accessKeyId,
+                    secretAccessKey: config.secretAccessKey,
+                    sessionToken: config.sessionToken || undefined,
+                    correctClockSkew: true
+                });
+                log('INFO', 'KinesisVideo client created');
+                
+                let channelArn = config.channelArn;
+                if (!channelArn && config.channelName) {
+                    log('INFO', `Using channel name: ${config.channelName}`);
+                    const describeResponse = await kinesisVideoClient.describeSignalingChannel({
+                        ChannelName: config.channelName
+                    }).promise();
+                    channelArn = describeResponse.ChannelInfo.ChannelARN;
+                    log('INFO', `Got channel ARN: ${channelArn}`);
+                }
+                
+                const getEndpointResponse = await kinesisVideoClient.getSignalingChannelEndpoint({
+                    ChannelARN: channelArn,
+                    SingleMasterChannelEndpointConfiguration: {
+                        Protocols: ['WSS', 'HTTPS'],
+                        Role: KVSWebRTC.Role.VIEWER
+                    }
+                }).promise();
+                
+                const endpointsByProtocol = getEndpointResponse.ResourceEndpointList.reduce((acc, endpoint) => {
+                    acc[endpoint.Protocol] = endpoint.ResourceEndpoint;
+                    return acc;
+                }, {});
+                log('INFO', `WSS: ${endpointsByProtocol.WSS}`);
+                
+                const kinesisVideoSignalingClient = new AWS.KinesisVideoSignalingChannels({
+                    region: config.region,
+                    accessKeyId: config.accessKeyId,
+                    secretAccessKey: config.secretAccessKey,
+                    sessionToken: config.sessionToken || undefined,
+                    endpoint: endpointsByProtocol.HTTPS,
+                    correctClockSkew: true
+                });
+                
+                const iceServersResponse = await kinesisVideoSignalingClient.getIceServerConfig({
+                    ChannelARN: channelArn
+                }).promise();
+                
+                const iceServers = [
+                    { urls: `stun:stun.kinesisvideo.${config.region}.amazonaws.com:443` }
+                ];
+                
+                iceServersResponse.IceServerList.forEach(server => {
+                    iceServers.push({
+                        urls: server.Uris,
+                        username: server.Username,
+                        credential: server.Password
+                    });
+                });
+                log('INFO', `ICE Servers: ${iceServers.length}`);
+                
+                // Create Signaling Client
+                const clientId = config.clientId || ('viewer-' + Math.random().toString(36).substring(2, 15));
+                signalingClient = new KVSWebRTC.SignalingClient({
+                    channelARN: channelArn,
+                    channelEndpoint: endpointsByProtocol.WSS,
+                    role: KVSWebRTC.Role.VIEWER,
+                    region: config.region,
+                    credentials: {
+                        accessKeyId: config.accessKeyId,
+                        secretAccessKey: config.secretAccessKey,
+                        sessionToken: config.sessionToken || undefined
+                    },
+                    clientId: clientId
+                });
+                
+                log('INFO', `ClientId: ${clientId}`);
+                
+                // Create PeerConnection
+                peerConnection = new RTCPeerConnection({ 
+                    iceServers: iceServers, 
+                    iceTransportPolicy: 'all' 
+                });
+                log('INFO', 'PeerConnection created');
+                
+                // Add transceiver for receiving video and audio
+                peerConnection.addTransceiver('video', { direction: 'recvonly' });
+                peerConnection.addTransceiver('audio', { direction: 'recvonly' });
+                log('INFO', 'Added transceivers for receiving media');
+                
+                // ===== Signaling Events =====
+                
+                signalingClient.on('open', async () => {
+                    log('INFO', 'Signaling connected - creating and sending SDP offer...');
+                    updateStatus('發送 Offer...', false);
+                    
+                    // Set connection timeout
+                    connectionTimeout = setTimeout(() => {
+                        log('WARN', `Connection timeout after ${CONNECTION_TIMEOUT_MS/1000}s, retrying... (${retryCount + 1}/${MAX_RETRIES})`);
+                        if (retryCount < MAX_RETRIES) {
+                            retryCount++;
+                            disconnect();
+                            setTimeout(() => {
+                                if (currentConfig) connect(currentConfig);
+                            }, 2000);
+                        } else {
+                            handleError(new Error('連線超時，請檢查 Jetson 串流是否啟動'));
+                        }
+                    }, CONNECTION_TIMEOUT_MS);
+                    
+                    try {
+                        // Viewer creates and sends offer (Viewer-initiated offer mode)
+                        const offer = await peerConnection.createOffer({
+                            offerToReceiveAudio: true,
+                            offerToReceiveVideo: true
+                        });
+                        log('INFO', 'SDP offer created');
+                        
+                        await peerConnection.setLocalDescription(offer);
+                        log('INFO', 'Local description set');
+                        
+                        // Send offer to Master (no recipientClientId needed for single master)
+                        signalingClient.sendSdpOffer(peerConnection.localDescription);
+                        log('INFO', 'SDP offer sent to Master');
+                        
+                    } catch (error) {
+                        log('ERROR', `Failed to create/send offer: ${error.message}`);
+                        handleError(error);
+                    }
+                });
+                
+                // Receive SDP Answer from Master
+                signalingClient.on('sdpAnswer', async (answer) => {
+                    if (connectionTimeout) { 
+                        clearTimeout(connectionTimeout); 
+                        connectionTimeout = null; 
+                    }
+                    
+                    log('INFO', '✓ Received SDP answer from Master');
+                    updateStatus('建立連線...', false);
+                    
+                    try {
+                        await peerConnection.setRemoteDescription(answer);
+                        log('INFO', 'Remote description set');
+                    } catch (error) {
+                        log('ERROR', `Failed to set remote description: ${error.message}`);
+                        handleError(error);
+                    }
+                });
+                
+                // Receive ICE candidates from Master
+                signalingClient.on('iceCandidate', async (candidate) => {
+                    log('INFO', 'Received ICE candidate from Master');
+                    try { 
+                        await peerConnection.addIceCandidate(candidate); 
+                    } catch (e) { 
+                        log('WARN', `ICE candidate error: ${e.message}`); 
+                    }
+                });
+                
+                signalingClient.on('close', () => { 
+                    log('INFO', 'Signaling closed'); 
+                    updateStatus('已斷線', false); 
+                });
+                
+                signalingClient.on('error', (error) => { 
+                    log('ERROR', `Signaling error: ${error.message || error}`);
+                    handleError(error); 
+                });
+                
+                // ===== PeerConnection Events =====
+                
+                // Send ICE candidates to Master
+                peerConnection.onicecandidate = (event) => { 
+                    if (event.candidate) {
+                        log('INFO', 'Sending ICE candidate to Master');
+                        signalingClient.sendIceCandidate(event.candidate);
+                    } else {
+                        log('INFO', 'All local ICE candidates have been generated');
+                    }
+                };
+                
+                // Receive media tracks
+                peerConnection.ontrack = (event) => {
+                    log('INFO', `Track received: ${event.track.kind}`);
+                    log('INFO', `  Track enabled: ${event.track.enabled}`);
+                    log('INFO', `  Track readyState: ${event.track.readyState}`);
+                    log('INFO', `  Streams count: ${event.streams.length}`);
+                    
+                    if (event.track.kind === 'video') {
+                        if (connectionTimeout) { 
+                            clearTimeout(connectionTimeout); 
+                            connectionTimeout = null; 
+                        }
+                        
+                        remoteStream = event.streams[0];
+                        log('INFO', `Setting video srcObject, stream tracks: ${remoteStream.getTracks().length}`);
+                        
+                        videoElement.srcObject = remoteStream;
+                        
+                        // Force play
+                        videoElement.play().then(() => {
+                            log('INFO', '✓ Video play() promise resolved');
+                        }).catch(e => {
+                            log('ERROR', `Video play() failed: ${e.message}`);
+                        });
+                        
+                        // Monitor video state
+                        log('INFO', `Video readyState: ${videoElement.readyState}`);
+                        log('INFO', `Video paused: ${videoElement.paused}`);
+                        log('INFO', `Video videoWidth: ${videoElement.videoWidth}`);
+                        log('INFO', `Video videoHeight: ${videoElement.videoHeight}`);
+                        
+                        updateStatus('等待視頻數據...', false);
+                        retryCount = 0; // Reset retry count on success
+                        // 注意：onVideoReady 會在 onplaying 事件中調用
+                    }
+                };
+                
+                // Video element events
+                videoElement.onloadedmetadata = () => {
+                    log('INFO', `✓ Video metadata loaded: ${videoElement.videoWidth}x${videoElement.videoHeight}`);
+                    videoElement.play().catch(e => log('ERROR', `Play error: ${e.message}`));
+                };
+                
+                videoElement.onplaying = () => {
+                    log('INFO', '✓ Video is playing');
+                    updateStatus('已連線 - 播放中', true);
+                    if (window.Android) {
+                        window.Android.onVideoReady();
+                    }
+                };
+                
+                videoElement.onerror = (e) => {
+                    log('ERROR', `Video element error: ${e.message || 'unknown'}`);
+                };
+                
+                videoElement.onstalled = () => {
+                    log('WARN', 'Video stalled - no data');
+                };
+                
+                videoElement.onwaiting = () => {
+                    log('INFO', 'Video waiting for data...');
+                };
+                
+                peerConnection.oniceconnectionstatechange = () => {
+                    const state = peerConnection.iceConnectionState;
+                    log('INFO', `ICE connection state: ${state}`);
+                    
+                    if (state === 'connected' || state === 'completed') {
+                        updateStatus('已連線', true);
+                        if (connectionTimeout) { 
+                            clearTimeout(connectionTimeout); 
+                            connectionTimeout = null; 
+                        }
+                    } else if (state === 'disconnected') {
+                        updateStatus('連線中斷', false);
+                    } else if (state === 'failed') {
+                        updateStatus('連線失敗', false);
+                        // Auto retry on ICE failure
+                        if (retryCount < MAX_RETRIES) {
+                            log('WARN', `ICE failed, retrying... (${retryCount + 1}/${MAX_RETRIES})`);
+                            retryCount++;
+                            disconnect();
+                            setTimeout(() => {
+                                if (currentConfig) connect(currentConfig);
+                            }, 2000);
+                        }
+                    }
+                    
+                    if (window.Android) window.Android.onIceStateChange(state);
+                };
+                
+                peerConnection.onconnectionstatechange = () => {
+                    log('INFO', `Connection state: ${peerConnection.connectionState}`);
+                };
+                
+                // Open signaling connection
+                log('INFO', 'Opening signaling connection...');
+                signalingClient.open();
+                log('INFO', 'Signaling client open() called');
+                
+            } catch (error) { 
+                log('ERROR', `Connection failed: ${error.message}`);
+                handleError(error); 
+            }
+        }
+        
+        function disconnect() {
+            log('INFO', 'Disconnecting...');
+            if (connectionTimeout) { 
+                clearTimeout(connectionTimeout); 
+                connectionTimeout = null; 
+            }
+            if (signalingClient) { 
+                signalingClient.close(); 
+                signalingClient = null; 
+            }
+            if (peerConnection) { 
+                peerConnection.close(); 
+                peerConnection = null; 
+            }
+            if (remoteStream) { 
+                remoteStream.getTracks().forEach(track => track.stop()); 
+                remoteStream = null; 
+            }
+            videoElement.srcObject = null;
+            updateStatus('已斷線', false);
+        }
+        
+        function resetRetry() {
+            retryCount = 0;
+        }
+        
+        window.addEventListener('beforeunload', disconnect);
+        
+        window.onload = function() { 
+            log('INFO', 'WebView ready'); 
+            
+            // Check if AWS SDK loaded
+            if (typeof AWS === 'undefined') {
+                handleError(new Error('AWS SDK 載入失敗，請檢查網路連線'));
+                return;
+            }
+            if (typeof KVSWebRTC === 'undefined') {
+                handleError(new Error('KVS WebRTC SDK 載入失敗'));
+                return;
+            }
+            
+            log('INFO', 'AWS SDK loaded: ' + AWS.VERSION);
+            if (window.Android) window.Android.onWebViewReady(); 
+        };
+    </script>
+</body>
+</html>
